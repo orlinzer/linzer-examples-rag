@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>linzer-examples-rag — Privacy-First Local RAG</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    .badges { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+    .badge {
+      font-size: 0.78rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+    }
+    .badge.ok { border-color: var(--ok); color: var(--ok); }
+    .badge.warn { border-color: var(--warn); color: var(--warn); }
+    a { color: var(--accent); text-decoration: none; }
+    main {
+      max-width: 1180px;
+      margin: 1.5rem auto;
+      padding: 0 1rem 2rem;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 1.25rem;
+    }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+    }
+    h2 { margin: 0 0 0.75rem; font-size: 1.05rem; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 0.6rem 0 0.25rem; }
+    input[type="text"], input[type="number"], textarea, select {
+      width: 100%;
+      padding: 0.55rem 0.7rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+      font-family: inherit;
+    }
+    textarea { min-height: 130px; resize: vertical; }
+    .row { display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap; margin-top: 0.65rem; }
+    button {
+      padding: 0.55rem 0.95rem;
+      border-radius: 6px;
+      border: none;
+      background: var(--accent);
+      color: #082f49;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #334155; color: var(--text); }
+    button.danger { background: var(--danger); color: #fff; font-size: 0.75rem; padding: 0.25rem 0.5rem; }
+    .status-box, .answer-box {
+      margin-top: 0.85rem;
+      padding: 0.85rem;
+      border-radius: 8px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      white-space: pre-wrap;
+      font-size: 0.9rem;
+    }
+    .citations { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+    .doc-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.45rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+    .muted { color: var(--muted); font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>linzer-examples-rag</h1>
+      <div class="muted">Privacy-First Local RAG &middot; Zero External Cloud LLM Calls</div>
+    </div>
+    <div class="badges">
+      <span id="health-badge" class="badge">Checking /readyz...</span>
+      <a class="badge" href="/docs">OpenAPI Docs</a>
+      <a class="badge" href="/openapi.json">openapi.json</a>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>1. Document Ingestion (Markdown / TXT / PDF)</h2>
+      <div class="row">
+        <button type="button" class="secondary" id="load-sample">Load Sample GDPR Doc</button>
+        <input type="file" id="file-input" accept=".txt,.md,.markdown,.pdf" />
+      </div>
+
+      <label for="filename">Filename</label>
+      <input id="filename" type="text" value="gdpr-residency.md" />
+
+      <div class="row">
+        <div style="flex: 1">
+          <label for="namespace">Namespace</label>
+          <input id="namespace" type="text" value="compliance" />
+        </div>
+        <label style="display:flex;align-items:center;gap:0.4rem;margin-top:1.6rem;">
+          <input id="redact-pii" type="checkbox" checked />
+          Redact PII (email, IBAN, phone)
+        </label>
+      </div>
+
+      <label for="doc-content">Document Content (UTF-8)</label>
+      <textarea id="doc-content" placeholder="Paste Markdown or plain text, or choose a file above..."></textarea>
+
+      <div class="row">
+        <button type="button" id="ingest-btn">Ingest Document</button>
+      </div>
+      <div id="ingest-status" class="status-box" style="display:none"></div>
+
+      <h2 style="margin-top:1.2rem">Indexed Session Documents (GDPR Cascade Delete)</h2>
+      <div id="doc-list" class="muted">No documents ingested in this browser session yet.</div>
+    </section>
+
+    <section>
+      <h2>2. Grounded Q&amp;A (Hybrid RRF + Inline Citations)</h2>
+      <label for="question">Question</label>
+      <textarea id="question" style="min-height:80px" placeholder="Ask a question grounded in your ingested local documents...">Where must European customer documents remain under GDPR data residency?</textarea>
+
+      <div class="row">
+        <div style="flex: 1">
+          <label for="query-namespace">Namespace Filter (optional)</label>
+          <input id="query-namespace" type="text" placeholder="Leave blank for all namespaces" />
+        </div>
+        <div style="width: 90px">
+          <label for="top-k">Top K</label>
+          <input id="top-k" type="number" min="1" max="20" value="3" />
+        </div>
+        <label style="display:flex;align-items:center;gap:0.4rem;margin-top:1.6rem;">
+          <input id="use-sse" type="checkbox" checked />
+          Stream SSE
+        </label>
+      </div>
+
+      <div class="row">
+        <button type="button" id="ask-btn">Ask Local RAG</button>
+      </div>
+
+      <div id="answer-panel" style="display:none">
+        <div class="row" style="justify-content:space-between">
+          <span class="muted">Grounded Answer</span>
+          <span id="refusal-badge" class="badge ok">Grounded</span>
+        </div>
+        <div id="answer-text" class="answer-box"></div>
+        <div id="citations" class="citations"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const sessionDocs = [];
+    let pendingBase64 = null;
+
+    async function refreshHealth() {
+      const badge = document.getElementById('health-badge');
+      try {
+        const res = await fetch('/readyz');
+        const data = await res.json();
+        badge.textContent = `${data.status.toUpperCase()} · ${data.embed_model} (${data.embedding_dimension}d) · ${data.chat_model}`;
+        badge.className = res.ok ? 'badge ok' : 'badge warn';
+      } catch {
+        badge.textContent = 'OFFLINE';
+        badge.className = 'badge warn';
+      }
+    }
+
+    function renderDocs() {
+      const el = document.getElementById('doc-list');
+      if (sessionDocs.length === 0) {
+        el.innerHTML = '<span class="muted">No documents ingested in this browser session yet.</span>';
+        return;
+      }
+      el.innerHTML = '';
+      for (const doc of sessionDocs) {
+        const row = document.createElement('div');
+        row.className = 'doc-item';
+        row.innerHTML = `<span><strong>${doc.filename}</strong> <span class="muted">[${doc.namespace}] &middot; ${doc.chunks} chunk(s)</span></span>`;
+        const del = document.createElement('button');
+        del.className = 'danger';
+        del.textContent = 'Delete';
+        del.onclick = async () => {
+          const r = await fetch(`/api/v1/documents/${encodeURIComponent(doc.id)}`, { method: 'DELETE' });
+          if (r.ok || r.status === 404) {
+            const idx = sessionDocs.findIndex(d => d.id === doc.id);
+            if (idx >= 0) sessionDocs.splice(idx, 1);
+            renderDocs();
+          }
+        };
+        row.appendChild(del);
+        el.appendChild(row);
+      }
+    }
+
+    document.getElementById('load-sample').onclick = () => {
+      pendingBase64 = null;
+      document.getElementById('filename').value = 'gdpr-residency.md';
+      document.getElementById('namespace').value = 'compliance';
+      document.getElementById('doc-content').value =
+        '# GDPR Data Residency Policy\n\nAll European customer documents must remain strictly on-premises inside air-gapped networks with zero outbound cloud LLM egress.\n\nFor deletion requests, contact dpo@example.com or +49 30 1234 5678.';
+    };
+
+    document.getElementById('file-input').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      document.getElementById('filename').value = file.name;
+      if (file.name.toLowerCase().endsWith('.pdf')) {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (const b of bytes) bin += String.fromCharCode(b);
+        pendingBase64 = btoa(bin);
+        document.getElementById('doc-content').value = `[PDF loaded: ${file.name} (${file.size} bytes) — ready to upload as base64]`;
+      } else {
+        pendingBase64 = null;
+        document.getElementById('doc-content').value = await file.text();
+      }
+    };
+
+    document.getElementById('ingest-btn').onclick = async () => {
+      const statusBox = document.getElementById('ingest-status');
+      statusBox.style.display = 'block';
+      statusBox.textContent = 'Ingesting...';
+      const payload = {
+        filename: document.getElementById('filename').value.trim(),
+        namespace: document.getElementById('namespace').value.trim() || 'default',
+        redact_pii: document.getElementById('redact-pii').checked,
+      };
+      if (pendingBase64) {
+        payload.content_base64 = pendingBase64;
+      } else {
+        payload.content = document.getElementById('doc-content').value;
+      }
+
+      const res = await fetch('/api/v1/documents', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      statusBox.textContent = JSON.stringify(data, null, 2);
+      if (res.ok && !sessionDocs.some(d => d.id === data.document_id)) {
+        sessionDocs.unshift({
+          id: data.document_id,
+          filename: data.filename,
+          namespace: data.namespace,
+          chunks: data.chunks_indexed,
+        });
+        renderDocs();
+      }
+    };
+
+    function renderCitations(citations) {
+      const box = document.getElementById('citations');
+      box.innerHTML = '';
+      for (const c of citations || []) {
+        const span = document.createElement('span');
+        span.className = 'badge';
+        span.textContent = `doc:${c.document_id.slice(0, 8)} · ${c.chunk_id}`;
+        box.appendChild(span);
+      }
+    }
+
+    document.getElementById('ask-btn').onclick = async () => {
+      const panel = document.getElementById('answer-panel');
+      const answerEl = document.getElementById('answer-text');
+      const badge = document.getElementById('refusal-badge');
+      panel.style.display = 'block';
+      answerEl.textContent = '';
+      renderCitations([]);
+
+      const ns = document.getElementById('query-namespace').value.trim();
+      const body = {
+        question: document.getElementById('question').value.trim(),
+        namespace: ns || null,
+        top_k: Number(document.getElementById('top-k').value) || 3,
+      };
+
+      if (!document.getElementById('use-sse').checked) {
+        const res = await fetch('/api/v1/query', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        answerEl.textContent = data.answer || data.error;
+        badge.textContent = data.refused ? 'Refused (Low Confidence)' : 'Grounded';
+        badge.className = data.refused ? 'badge warn' : 'badge ok';
+        renderCitations(data.citations);
+        return;
+      }
+
+      const res = await fetch('/api/v1/query/stream', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let currentEvent = 'message';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (line.startsWith('event:')) {
+            currentEvent = line.slice(6).trim();
+          } else if (line.startsWith('data:')) {
+            const payload = line.slice(5).trimStart();
+            if (currentEvent === 'token') {
+              answerEl.textContent += payload;
+            } else if (currentEvent === 'citations') {
+              try { renderCitations(JSON.parse(payload)); } catch {}
+            } else if (currentEvent === 'done') {
+              const refused = payload === 'refused';
+              badge.textContent = refused ? 'Refused (Low Confidence)' : 'Grounded';
+              badge.className = refused ? 'badge warn' : 'badge ok';
+            }
+          }
+        }
+      }
+    };
+
+    refreshHealth();
+  </script>
+</body>
+</html>
