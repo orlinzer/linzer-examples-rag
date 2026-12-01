@@ -89,4 +89,4 @@ docker compose config --quiet
 
 ## Status
 
-M1 (Walking Skeleton + Hexagonal Traits + Air-Gapped Compose + CI) in progress on `feat/m1-walking-skeleton`. Next milestone: M2 (Ingestion, Hybrid pgvector RRF & Ollama Providers).
+M1 (Walking Skeleton + Hexagonal Traits + Air-Gapped Compose + CI) complete. Next milestone: M2 (Ingestion, Hybrid pgvector RRF & Ollama Providers).
