@@ -78,6 +78,15 @@ flowchart LR
 - Agentic web browsing or external tool calling
 - Model fine-tuning or Kubernetes GPU orchestration
 
+## Quickstart (Walking Skeleton)
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+docker compose config --quiet
+```
+
 ## Status
 
-M0 (Scope & Stack Lock) complete. Next milestone: M1 (Project Scaffolding & CI).
+M1 (Walking Skeleton + Hexagonal Traits + Air-Gapped Compose + CI) complete. Next milestone: M2 (Ingestion, Hybrid pgvector RRF & Ollama Providers).
