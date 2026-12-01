@@ -1,97 +1,143 @@
 # linzer-examples-rag
 
-Privacy-First Local RAG / AI Microservice — a production-grade Rust reference project for on-premises, GDPR-compliant document indexing, hybrid retrieval, and grounded question answering with zero external cloud LLM dependencies.
+[![CI](https://github.com/orlinzer/linzer-examples-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/orlinzer/linzer-examples-rag/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-## Architectural Approach: Lightweight `v1` + Pluggable `v2+` Stack
+Privacy-First Local RAG / AI Microservice in **Rust (Edition 2024)** — delivering on-premises, GDPR-compliant document ingestion, optional PII redaction, hybrid `pgvector` + full-text RRF retrieval, SSE streaming grounded Q&A with inline citations, and network-enforced zero outbound egress.
 
-This repository is engineered with **Hexagonal / Trait-Driven Ports & Adapters** from day 1:
-- **`v1` (Lightweight Default):** Runs 100% locally on a **low-spec, CPU-only laptop** (`docker compose up`) with minimal containers (thin localhost ingress proxy + Rust API + PostgreSQL/`pgvector` + Ollama) and zero cloud API keys.
-- **`v2+` (Production-Scale Roadmap):** Every AI and storage boundary sits behind a clean Rust trait (and OpenAI-compatible HTTP contracts) so industry-standard high-throughput components (`vLLM`, HuggingFace TEI, `Milvus`/`Qdrant`, `Docling`) plug in via adapters, feature flags, and optional Docker Compose profiles without changing core RAG logic.
+---
 
-| Layer / Trait | `v1` Lightweight Default (Laptop-Ready) | `v2+` Planned Production Adapter |
+## Observed Retrieval Quality & Air-Gap Proof
+
+Deterministic CI-safe golden evaluation harness (`cargo run --bin rag-eval`, 6 enterprise compliance/security documents, 8 golden queries):
+
+| Metric | CI Quality Gate | Observed Result |
 | --- | --- | --- |
-| **Toolchain & Layout** | Rust Edition `2024` (stable via `rust-toolchain.toml`, `rust-version = "1.85"`), single crate with hexagonal modules | Feature-gated adapter modules / optional workspace split |
-| **API & Minimal UI** | Rust (`axum`, `tokio`, `tracing`) + `utoipa` Swagger (`/docs`) + embedded single-page demo UI (`/`) | Optional standalone SPA / API Gateway integration |
-| **`LlmProvider`** | `OpenAiCompatLlmProvider` (`/v1/chat/completions`) → **Ollama** (`qwen2.5:1.5b`, env-configurable) + `MockLlmProvider` (CI) | **`vLLM`** GPU serving profile (`--profile vllm`, zero code change) |
-| **`EmbeddingProvider`** | `OpenAiCompatEmbeddingProvider` (`/v1/embeddings`) → **Ollama** (`nomic-embed-text`, **768d**) + `DeterministicMockEmbedder` (CI) | **HuggingFace TEI** (`text-embeddings-inference`) dedicated service (`--profile tei`) |
-| **`Reranker`** | `NoOpReranker` (hybrid RRF ranking) | **HuggingFace TEI / Cross-Encoder** reranking stage |
-| **`VectorStore`** | `PgVectorHybridStore` — **PostgreSQL + `pgvector`** (`sqlx`, `VECTOR(768)` HNSW + `tsvector` hybrid RRF) | **`MilvusStore`** / **`QdrantStore`** adapters (`--profile milvus` / `--profile qdrant`) |
-| **`DocumentParser`** | Pure-Rust parsers (Markdown, TXT, digital PDF via `pdf-extract`) | **`Docling` / `Apache Tika`** extraction sidecar (OCR & complex tables) |
-| **Network Isolation** | Air-gapped `rag_internal` (`internal: true`) for API/DB/Ollama + thin localhost ingress proxy (`127.0.0.1:8200`) + `--profile init` model pre-pull | mTLS + Kubernetes `NetworkPolicy` |
+| `Recall@1` | — | **`1.00`** (6/6 answerable ranked #1) |
+| `Recall@3` | `>= 0.85` | **`1.00`** (6/6) |
+| `MRR` (Mean Reciprocal Rank) | `>= 0.80` | **`1.00`** |
+| `RefusalAccuracy` (unanswerable queries) | `== 1.00` | **`1.00`** (2/2 strictly refused) |
+| Outbound internet egress (`./scripts/verify-airgap.sh`) | Blocked | **`rag_internal` (`internal: true`) — zero egress** |
 
-## Architecture Overview
+---
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    CLIENT["Browser UI / Swagger / API Client"] -->|"127.0.0.1:8200"| PROXY["Thin Localhost Ingress Proxy"]
-    PROXY -->|"HTTP / SSE"| API
+    CLIENT["Browser UI (/) / OpenAPI (/docs) / API Client"] -->|"127.0.0.1:8200"| PROXY["Thin Localhost Nginx Ingress Proxy"]
+    PROXY -->|"HTTP / SSE (proxy_buffering off)"| API
     subgraph Internal["rag_internal (Docker internal: true — Zero Outbound Egress)"]
-        API["Rust Axum RAG API"] -->|"DocumentParser + PII Redactor"| ING["Ingestion & Chunking Pipeline"]
-        ING -->|"EmbeddingProvider"| EMB["Ollama nomic-embed-text 768d v1 / TEI v2+"]
+        API["Rust Axum RAG API"] -->|"DocumentParser + PII Redactor + SHA-256"| ING["Chunker & Bounded-Concurrency Embedder"]
+        ING -->|"EmbeddingProvider (/v1)"| EMB["Ollama nomic-embed-text 768d v1 / TEI v2+"]
         ING -->|"VectorStore"| PG[("PostgreSQL + pgvector 768d v1 / Milvus or Qdrant v2+")]
-        API -->|"Hybrid RRF + Reranker"| PG
-        API -->|"LlmProvider /v1"| LLM["Ollama qwen2.5:1.5b v1 / vLLM GPU v2+"]
+        API -->|"Hybrid Cosine + tsvector RRF + Reranker"| PG
+        API -->|"LlmProvider (/v1)"| LLM["Ollama qwen2.5:1.5b v1 / vLLM GPU v2+"]
     end
     PROXY -->|"SSE / JSON + Inline Citations"| CLIENT
 ```
 
-> **Model Pre-Pull Bootstrap (`--profile init`):** Because `rag-api`, `postgres`, and `ollama` attach exclusively to `rag_internal` (`internal: true`), none of them have a default route to the internet at runtime. An explicit one-shot `--profile init` bootstrap command downloads `nomic-embed-text` and `qwen2.5:1.5b` into the shared Ollama volume once before running the air-gapped stack.
-
-## Planned Crate Layout
+### Crate Layout
 
 ```text
 ├── src/
-│   ├── domain/         # Pure RAG pipeline, chunker, PII redactor, citation/refusal logic
-│   ├── ports/          # Traits: LlmProvider, EmbeddingProvider, Reranker, VectorStore, DocumentParser
-│   ├── adapters/       # OpenAI-compat Ollama client, PgVectorHybridStore, pure-Rust parsers, CI mocks
-│   ├── api/            # Axum routes, SSE streaming, utoipa Swagger (/docs), embedded demo UI (/)
-│   └── eval/           # CI-safe retrieval evaluation harness (Recall@k, MRR)
-├── migrations/         # sqlx PostgreSQL + pgvector (VECTOR(768)) schema migrations
-├── rust-toolchain.toml # Stable toolchain + rustfmt & clippy components
-└── docker-compose.yml  # Air-gapped v1 stack + --profile init model pre-pull
+│   ├── domain/          # Pure chunker, regex PII redactor, RRF fusion & RagService orchestrator
+│   ├── ports/           # 5 object-safe traits: DocumentParser, EmbeddingProvider, VectorStore, Reranker, LlmProvider
+│   ├── adapters/        # PgVectorHybridStore, OpenAI-compat Ollama clients, pure-Rust PDF/MD/TXT parsers, CI mocks
+│   ├── api/             # Axum routes, SSE streaming, OpenAPI 3.1 (/docs, /openapi.json) & embedded Demo UI (/)
+│   ├── eval/            # Deterministic golden retrieval benchmark (Recall@1, Recall@k, MRR, RefusalAccuracy)
+│   └── bin/rag-eval.rs  # CI quality-gate binary
+├── migrations/          # PostgreSQL + pgvector VECTOR(768) HNSW + generated tsvector GIN schema
+├── docker/nginx/        # Stateless localhost ingress proxy with SSE buffering disabled
+├── scripts/             # Reproducible air-gap verification script (verify-airgap.sh)
+├── docs/evaluation.md   # Evaluation methodology and air-gap verification guide
+└── docker-compose.yml   # Air-gapped v1 stack + --profile init model pre-pull bootstrap
 ```
 
-## Local Default Ports
+---
 
-| Service | Default Host Port | Env Override |
-| --- | --- | --- |
-| Ingress Proxy → RAG API, Swagger & Embedded UI | `8200` (`127.0.0.1`) | `RAG_API_PORT` |
-| PostgreSQL (`pgvector`, optional host debug) | `5433` | `RAG_POSTGRES_PORT` |
-| Ollama (optional host debug / `init` profile) | `11434` | `OLLAMA_PORT` |
-| `vLLM` *(`v2+` GPU profile)* | `8201` | `VLLM_PORT` |
-| HuggingFace TEI *(`v2+` embeddings profile)* | `8202` | `TEI_PORT` |
-| Milvus / Qdrant *(`v2+` vector DB profile)* | `19530` / `6333` | `MILVUS_PORT` / `QDRANT_PORT` |
+## Quickstart
 
-## `v1` MVP Scope
+### Option 1: Full Air-Gapped Local AI Stack (Docker Compose)
+```bash
+# 1. One-time online model bootstrap into the shared Ollama volume
+docker compose --profile init run --rm ollama-init
 
-- **Idempotent document ingestion (`DocumentParser` trait):** Upload digital PDF (`pdf-extract`), Markdown, and plain text files with content-hash deduplication, cascading GDPR deletion, namespace/department metadata tagging, optional regex PII redaction (emails, IBANs, phone numbers), and structure-aware chunking.
-- **Batched embeddings & hybrid retrieval (`EmbeddingProvider` + `VectorStore` traits):** Bounded-concurrency local embedding generation (`nomic-embed-text`, 768d) paired with `pgvector` (`VECTOR(768)`) cosine similarity + PostgreSQL `tsvector` full-text search fused via Reciprocal Rank Fusion (RRF).
-- **Grounded generation with citations (`LlmProvider` trait):** JSON and Server-Sent Events (SSE) streaming Q&A via standard OpenAI-compatible `/v1` API (`qwen2.5:1.5b` default) returning inline source citations (`[doc, chunk/page]`) and strict refusal when retrieval confidence is below threshold.
-- **Built-in API docs & lightweight UI:** Auto-generated OpenAPI/Swagger UI (`/docs`) plus a zero-dependency embedded demo page (`/`) served directly by Axum (no extra frontend container).
-- **Network-enforced privacy:** `rag-api`, `postgres`, and `ollama` run exclusively on `rag_internal` (`internal: true`) with zero outbound egress, fronted by a thin localhost-only reverse proxy (`127.0.0.1:8200`) and an explicit `--profile init` model pre-pull bootstrap.
-- **Automated retrieval evaluation harness:** CI-safe golden Q&A benchmark reporting `Recall@k` and MRR using `DeterministicMockEmbedder` and `MockLlmProvider`.
+# 2. Launch the air-gapped stack (rag-api, postgres+pgvector, ollama on internal: true network)
+docker compose up --build -d
 
-## `v1` Non-Goals (Intentional Boundaries)
+# 3. Prove zero outbound egress from rag-api while localhost ingress stays healthy
+./scripts/verify-airgap.sh
+```
 
-- Multi-tenant SSO / OAuth / RBAC user management UI
-- OCR for scanned image-only PDFs (planned via `v2+` `DocumentParser` sidecar)
-- Agentic web browsing or external tool calling
-- Model fine-tuning or Kubernetes GPU orchestration
+Open in your browser:
+- **Embedded Demo UI (Ingest + Live SSE Q&A + GDPR Delete):** `http://127.0.0.1:8200/`
+- **OpenAPI 3.1 Docs & Spec:** `http://127.0.0.1:8200/docs` and `http://127.0.0.1:8200/openapi.json`
 
-## Verification, Evaluation & Air-Gap Proof
-
+### Option 2: Zero-Docker Local Run, Tests & Golden Evaluation
 ```bash
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 cargo run --bin rag-eval
-docker compose config --quiet
-# With Docker Compose stack running:
-./scripts/verify-airgap.sh
+
+# Run locally with in-memory hybrid store + deterministic mock LLM on http://127.0.0.1:8200
+cargo run
 ```
 
-See [docs/evaluation.md](./docs/evaluation.md) for the golden evaluation harness (`Recall@1 = 1.00`, `Recall@3 = 1.00`, `MRR = 1.00`, `RefusalAccuracy = 1.00`) and air-gap verification proof.
+### Default Local Host Ports
 
-## Status
+| Service | Default Host Port | Env Override |
+| --- | --- | --- |
+| Localhost Ingress Proxy → RAG API, Docs & Embedded UI | `8200` (`127.0.0.1`) | `RAG_API_PORT` |
+| PostgreSQL (`pgvector`, internal-only at runtime) | `5433` | `RAG_POSTGRES_PORT` |
+| Ollama (internal-only at runtime; online only via `--profile init`) | `11434` | `OLLAMA_PORT` |
+| `vLLM` *(`v2+` GPU profile)* | `8201` | `VLLM_PORT` |
+| HuggingFace TEI *(`v2+` embeddings/reranker profile)* | `8202` | `TEI_PORT` |
+| Milvus / Qdrant *(`v2+` vector DB profile)* | `19530` / `6333` | `MILVUS_PORT` / `QDRANT_PORT` |
 
-M4 (Embedded Single-Page Demo UI with SSE Streaming, PII Toggle & GDPR Cascade Delete) complete. Next milestone: M5 (Senior/Lead Docs, Audit & `v1.0.0` Release).
+---
+
+## Key Engineering Highlights
+
+- **Network-enforced zero outbound egress:** `rag-api`, `postgres`, and `ollama` attach exclusively to Docker `rag_internal` (`internal: true`), eliminating accidental cloud leaks by construction — verified via `./scripts/verify-airgap.sh`.
+- **GDPR-ready ingestion lifecycle:** Pure-Rust Markdown/TXT/PDF (`pdf-extract`) parsing, optional regex PII redaction (emails, IBANs, phone numbers) before indexing, SHA-256 content-hash deduplication (`200 OK` vs `201 Created`), and `ON DELETE CASCADE` document removal (`DELETE /api/v1/documents/{id}`).
+- **Hybrid vector + full-text RRF retrieval:** Fuses `pgvector` HNSW cosine similarity (`VECTOR(768)`) with PostgreSQL `tsvector` full-text ranking via Reciprocal Rank Fusion (`k = 60`), catching exact IDs/acronyms alongside semantic matches.
+- **Grounded generation with strict refusal:** Enforces inline citations (`[doc, chunk]`) and refuses queries when retrieval confidence falls below `RAG_MIN_RETRIEVAL_SCORE` (`refused: true`), available over both JSON (`POST /api/v1/query`) and Server-Sent Events (`POST /api/v1/query/stream`).
+- **Zero-container embedded UI:** Single-page interactive UI (`src/api/ui.html`) compiled directly into the Axum binary via `include_str!`, keeping the `v1` footprint minimal on CPU-only laptops.
+
+---
+
+## Design Decisions & Trade-offs
+
+| Decision | Why | Alternative Rejected | When to Revisit |
+| --- | --- | --- | --- |
+| Single PostgreSQL + `pgvector` (`VECTOR(768)` + `tsvector`) in `v1` | Transactional consistency between documents, chunks, GDPR cascade deletes, and hybrid RRF in one lightweight container | Running separate Postgres + Milvus/Qdrant + Elasticsearch on day 1 | Plug in `MilvusStore` / `QdrantStore` (`--profile milvus` / `--profile qdrant`) beyond ~10M chunks |
+| OpenAI-compatible `/v1` HTTP adapters targeting Ollama (`qwen2.5:1.5b`, `nomic-embed-text`) | Zero-code switch from CPU laptop (`Ollama`) to production GPU (`vLLM`) or `HuggingFace TEI` via `OLLAMA_BASE_URL` | Hard-coding Ollama proprietary `/api/generate` endpoints | Never — OpenAI `/v1` compatibility keeps inference backends portable |
+| Air-gapped `internal: true` network + `--profile init` bootstrap + thin Nginx ingress | Enforces zero egress at the kernel/Docker network layer instead of relying on application-level trust | Running containers on default bridge with outbound internet | Migrate to Kubernetes `NetworkPolicy` + mTLS in multi-node clusters |
+| Object-safe `BoxFuture` port traits (`Arc<dyn Trait>`) | Allows runtime adapter selection (`RAG_STORAGE_MODE`, `RAG_LLM_MODE`) with zero procedural macro overhead | Static generics on every Axum handler | Only if microsecond-level inlining on the HTTP handler layer were ever bottlenecked (LLM I/O dominates by 1000×) |
+
+---
+
+## Verification & Evaluation
+
+- **Quality Gates:** `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets` (**7/7 tests**), `cargo run --bin rag-eval` (`Recall@1=1.00`, `Recall@3=1.00`, `MRR=1.00`, `RefusalAccuracy=1.00`), `docker compose config --quiet`, and `docker build`.
+- **Details:** See [docs/evaluation.md](./docs/evaluation.md).
+
+---
+
+## Production Roadmap (`v2+` Pluggable Adapters)
+
+| Port Trait | `v1` Lightweight Default (Laptop-Ready) | `v2+` Planned Production Adapter | Activation Mechanism |
+| --- | --- | --- | --- |
+| `LlmProvider` | `OpenAiCompatLlmProvider` → Ollama (`qwen2.5:1.5b`) | **`vLLM`** GPU serving | `OLLAMA_BASE_URL` + `--profile vllm` |
+| `EmbeddingProvider` | `OpenAiCompatEmbeddingProvider` → Ollama (`nomic-embed-text` 768d) | **HuggingFace TEI** dedicated embedding service | `OLLAMA_BASE_URL` + `--profile tei` |
+| `Reranker` | `NoOpReranker` (hybrid RRF order) | **HuggingFace TEI / Cross-Encoder** reranker | Pluggable `Reranker` adapter |
+| `VectorStore` | `PgVectorHybridStore` (`pgvector` + `tsvector` RRF) | **`MilvusStore`** / **`QdrantStore`** | Cargo feature + `--profile milvus` / `--profile qdrant` |
+| `DocumentParser` | Pure-Rust Markdown, TXT & digital PDF (`pdf-extract`) | **`Docling` / `Apache Tika`** OCR & table sidecar | Pluggable `DocumentParser` adapter |
+
+### Explicit `v1` Non-Goals
+- Multi-tenant SSO / OAuth / RBAC user management UI
+- OCR for scanned image-only PDFs (deferred to `v2+` sidecar)
+- Agentic web browsing or external tool calling
+- Model fine-tuning or Kubernetes GPU orchestration
