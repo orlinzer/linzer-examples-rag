@@ -2,7 +2,8 @@ use std::future::Future;
 use std::pin::Pin;
 
 use crate::domain::{
-    DocumentId, EmbeddedChunk, ParsedDocument, QueryResponse, RagError, RetrievedChunk,
+    DocumentId, DocumentMetadata, EmbeddedChunk, ParsedDocument, QueryResponse, RagError,
+    RetrievedChunk,
 };
 
 /// Object-safe boxed future alias used across hexagonal port traits so adapters can be
@@ -35,8 +36,15 @@ pub trait EmbeddingProvider: Send + Sync {
 /// - `v1` default: `PostgreSQL` + `pgvector` (`VECTOR(768)` + `tsvector` RRF)
 /// - `v2+` roadmap: Milvus or Qdrant adapters (`--profile milvus` / `--profile qdrant`)
 pub trait VectorStore: Send + Sync {
-    fn upsert_chunks<'a>(
+    fn find_by_content_hash<'a>(
         &'a self,
+        content_hash: &'a str,
+    ) -> BoxFuture<'a, Result<Option<DocumentId>, RagError>>;
+
+    fn upsert_document<'a>(
+        &'a self,
+        id: &'a DocumentId,
+        metadata: &'a DocumentMetadata,
         chunks: &'a [EmbeddedChunk],
     ) -> BoxFuture<'a, Result<(), RagError>>;
 
@@ -48,7 +56,7 @@ pub trait VectorStore: Send + Sync {
         top_k: usize,
     ) -> BoxFuture<'a, Result<Vec<RetrievedChunk>, RagError>>;
 
-    fn delete_document<'a>(&'a self, id: &'a DocumentId) -> BoxFuture<'a, Result<(), RagError>>;
+    fn delete_document<'a>(&'a self, id: &'a DocumentId) -> BoxFuture<'a, Result<bool, RagError>>;
 
     fn health_check(&self) -> BoxFuture<'_, Result<(), RagError>>;
 }

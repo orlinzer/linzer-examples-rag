@@ -89,4 +89,4 @@ docker compose config --quiet
 
 ## Status
 
-M1 (Walking Skeleton + Hexagonal Traits + Air-Gapped Compose + CI) complete. Next milestone: M2 (Ingestion, Hybrid pgvector RRF & Ollama Providers).
+M2 (Document Ingestion, PII Redaction, Chunking, Hybrid pgvector RRF, OpenAI-Compat Ollama Clients & SSE Grounded Q&A) in progress on `feat/m2-core-pipeline`. Next milestone: M3 (Retrieval Eval Harness & Air-Gap Proof).

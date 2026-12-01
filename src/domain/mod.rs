@@ -1,3 +1,8 @@
+pub mod chunker;
+pub mod pii;
+pub mod rrf;
+pub mod service;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -58,12 +63,29 @@ pub struct Citation {
     pub page_number: Option<u32>,
 }
 
+/// Summary returned after document ingestion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IngestResponse {
+    pub document_id: DocumentId,
+    pub filename: String,
+    pub namespace: String,
+    pub content_hash: String,
+    pub deduplicated: bool,
+    pub chunks_indexed: usize,
+    pub pii_redactions: usize,
+}
+
 /// User question payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueryRequest {
     pub question: String,
     pub namespace: Option<String>,
+    #[serde(default = "default_top_k")]
     pub top_k: usize,
+}
+
+const fn default_top_k() -> usize {
+    5
 }
 
 /// Grounded answer payload returned by [`crate::ports::LlmProvider`].
@@ -79,6 +101,9 @@ pub struct QueryResponse {
 pub enum RagError {
     #[error("invalid configuration: {0}")]
     InvalidConfig(String),
+
+    #[error("invalid request: {0}")]
+    InvalidRequest(String),
 
     #[error("unsupported media type or extension: {0}")]
     UnsupportedDocument(String),
