@@ -34,6 +34,8 @@ services:
     environment:
       RUST_LOG: ${RUST_LOG:-info}
       RAG_BIND_ADDR: ${RAG_BIND_ADDR:-0.0.0.0:8200}
+      RAG_STORAGE_MODE: ${RAG_STORAGE_MODE:-postgres}
+      RAG_LLM_MODE: ${RAG_LLM_MODE:-openai}
       DATABASE_URL: postgres://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD:-rag_local_dev_only}@postgres:5432/${POSTGRES_DB:-linzer_rag}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434/v1}
       OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
