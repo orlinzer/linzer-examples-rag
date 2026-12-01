@@ -78,15 +78,20 @@ flowchart LR
 - Agentic web browsing or external tool calling
 - Model fine-tuning or Kubernetes GPU orchestration
 
-## Quickstart (Walking Skeleton)
+## Verification, Evaluation & Air-Gap Proof
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
+cargo run --bin rag-eval
 docker compose config --quiet
+# With Docker Compose stack running:
+./scripts/verify-airgap.sh
 ```
+
+See [docs/evaluation.md](./docs/evaluation.md) for the golden evaluation harness (`Recall@1 = 1.00`, `Recall@3 = 1.00`, `MRR = 1.00`, `RefusalAccuracy = 1.00`) and air-gap verification proof.
 
 ## Status
 
-M2 (Document Ingestion, PII Redaction, Chunking, Hybrid pgvector RRF, OpenAI-Compat Ollama Clients & SSE Grounded Q&A) complete. Next milestone: M3 (Retrieval Eval Harness & Air-Gap Proof).
+M3 (Retrieval Evaluation Harness & Air-Gap Verification Proof) complete. Next milestone: M4 (Embedded Demo UI & Interactive API Polish).
