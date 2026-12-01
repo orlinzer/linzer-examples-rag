@@ -94,4 +94,4 @@ See [docs/evaluation.md](./docs/evaluation.md) for the golden evaluation harness
 
 ## Status
 
-M3 (Retrieval Evaluation Harness & Air-Gap Verification Proof) complete. Next milestone: M4 (Embedded Demo UI & Interactive API Polish).
+M4 (Embedded Single-Page Demo UI with SSE Streaming, PII Toggle & GDPR Cascade Delete) complete. Next milestone: M5 (Senior/Lead Docs, Audit & `v1.0.0` Release).

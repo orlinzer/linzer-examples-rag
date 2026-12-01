@@ -93,30 +93,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-const DEMO_HTML: &str = r#"<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>linzer-examples-rag</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 780px; margin: 2.5rem auto; padding: 0 1rem; color: #111827; }
-    code { background: #f3f4f6; padding: 0.15rem 0.35rem; border-radius: 4px; }
-  </style>
-</head>
-<body>
-  <h1>linzer-examples-rag</h1>
-  <p>Privacy-first local RAG microservice (zero external cloud LLM calls).</p>
-  <ul>
-    <li>OpenAPI Spec: <a href="/openapi.json"><code>GET /openapi.json</code></a> &middot; Explorer: <a href="/docs"><code>GET /docs</code></a></li>
-    <li>Ingest document: <code>POST /api/v1/documents</code></li>
-    <li>Delete document (GDPR cascade): <code>DELETE /api/v1/documents/{id}</code></li>
-    <li>Grounded Q&amp;A: <code>POST /api/v1/query</code> &middot; Streaming SSE: <code>POST /api/v1/query/stream</code></li>
-    <li>Probes: <code>GET /healthz</code>, <code>GET /readyz</code></li>
-  </ul>
-</body>
-</html>
-"#;
+const DEMO_HTML: &str = include_str!("ui.html");
 
 const DOCS_HTML: &str = r#"<!doctype html>
 <html lang="en">
@@ -367,10 +344,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn healthz_readyz_and_openapi_return_ok() {
+    async fn healthz_readyz_ui_and_openapi_return_ok() {
         let app = build_router(test_state());
 
-        for path in ["/healthz", "/readyz", "/openapi.json", "/docs"] {
+        for path in ["/", "/healthz", "/readyz", "/openapi.json", "/docs"] {
             let res = app
                 .clone()
                 .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
