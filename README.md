@@ -89,4 +89,4 @@ docker compose config --quiet
 
 ## Status
 
-M2 (Document Ingestion, PII Redaction, Chunking, Hybrid pgvector RRF, OpenAI-Compat Ollama Clients & SSE Grounded Q&A) in progress on `feat/m2-core-pipeline`. Next milestone: M3 (Retrieval Eval Harness & Air-Gap Proof).
+M2 (Document Ingestion, PII Redaction, Chunking, Hybrid pgvector RRF, OpenAI-Compat Ollama Clients & SSE Grounded Q&A) complete. Next milestone: M3 (Retrieval Eval Harness & Air-Gap Proof).
