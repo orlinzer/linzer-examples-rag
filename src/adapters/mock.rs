@@ -201,7 +201,7 @@ impl VectorStore for InMemoryVectorStore {
                         .sum::<f32>();
                     (item.chunk.clone(), dot)
                 })
-                .filter(|(_, score)| *score > 0.0)
+                .filter(|(_, score)| *score >= 0.15)
                 .collect();
             vec_scored.sort_by(|a, b| b.1.total_cmp(&a.1));
             let vec_ranked: Vec<DocumentChunk> = vec_scored.into_iter().map(|(c, _)| c).collect();
@@ -247,9 +247,15 @@ impl VectorStore for InMemoryVectorStore {
     }
 }
 
+const STOPWORDS: &[&str] = &[
+    "all", "an", "and", "are", "as", "at", "be", "by", "do", "does", "for", "from", "how", "in",
+    "into", "is", "it", "must", "of", "on", "or", "that", "the", "this", "to", "was", "were",
+    "what", "when", "where", "who", "with", "within",
+];
+
 fn tokenize(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .map(str::to_ascii_lowercase)
-        .filter(|tok| tok.len() >= 2)
+        .filter(|tok| tok.len() >= 2 && !STOPWORDS.contains(&tok.as_str()))
         .collect()
 }

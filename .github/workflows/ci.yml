@@ -38,6 +38,9 @@ jobs:
       - name: Run unit & route tests
         run: cargo test --all-targets
 
+      - name: Run deterministic retrieval evaluation harness
+        run: cargo run --bin rag-eval
+
   docker:
     name: Docker Build & Compose Validation
     runs-on: ubuntu-latest
