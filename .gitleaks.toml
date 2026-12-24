@@ -1,0 +1,4 @@
+title = "linzer-examples-rag Gitleaks Configuration"
+
+[extend]
+useDefault = true
